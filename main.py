@@ -109,7 +109,9 @@ async def share(r:Request):
     path=Path(__file__).parent/'web'/'brand.jpg'
     data=path.read_bytes() if path.exists() else card().body
     keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]])
-    msg=await bot.send_photo(uid,BufferedInputFile(data,filename='cover.jpg' if path.exists() else 'cover.png'),caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
+    msg=await bot.send_photo(int(os.getenv('MEDIA_CHAT_ID',str(ADMIN))),BufferedInputFile(data,filename='cover.jpg' if path.exists() else 'cover.png'),caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
+    try:await bot.delete_message(msg.chat.id,msg.message_id)
+    except Exception:pass
     result=InlineQueryResultCachedPhoto(id='recap2026',photo_file_id=msg.photo[-1].file_id,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
     prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
     with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
@@ -161,12 +163,12 @@ def card(uid=None):
         label(930,f'{val(12,200,5000)} медиа',38)
         label(1040,'Смоделированные показатели',24)
     label(1190,'@NoveraResultsBot',30)
-    out=BytesIO();im.save(out,format='PNG');return Response(out.getvalue(),media_type='image/png')
+    out=BytesIO();im.save(out,format='JPEG',quality=92);return Response(out.getvalue(),media_type='image/jpeg',headers={'Cache-Control':'public, max-age=3600'})
 @app.get('/cover.png')
 async def cover():
     p=Path(__file__).parent/'web'/'brand.jpg'
     return Response(p.read_bytes(),media_type='image/jpeg') if p.exists() else card()
-@app.get('/story/{uid}/{sig}.png')
+@app.get('/story/{uid}/{sig}.jpg')
 async def story(uid:int,sig:str):
     if not hmac.compare_digest(sig,hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()):raise HTTPException(403)
     return card(uid)
