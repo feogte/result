@@ -103,7 +103,7 @@ async def verify(r:Request,aid:int):
 async def share(r:Request):
     uid=auth(r)['id']
     photo=URL.rstrip('/')+'/cover.png'
-    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultBot')]]))
+    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]]))
     prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
     with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
     return {'id':prepared.id}
