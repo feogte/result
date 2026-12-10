@@ -6,7 +6,7 @@ from fastapi import FastAPI,Request,HTTPException
 from fastapi.staticfiles import StaticFiles
 from aiogram import Bot,Dispatcher
 from aiogram.filters import Command
-from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo
+from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo,InlineQueryResultPhoto
 TOKEN=os.getenv('TELEGRAM_TOKEN') or os.environ['BOT_TOKEN']
 URL=os.getenv('APP_URL') or 'https://bot-1796929563-9324-fegote.bothost.tech/'
 ADMIN=8872934046
@@ -29,9 +29,17 @@ def auth(r):
 async def start(m):
     touch(m.from_user.id)
     await m.answer('✨ Узнайте, как прошёл ваш год!\nОткройте развлекательные итоги Telegram.',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Смотреть итоги года',web_app=WebAppInfo(url=URL))],[InlineKeyboardButton(text='💝 Поддержать проект',url='https://t.me/kocetu')]]))
+with db() as c:
+    c.execute('CREATE TABLE IF NOT EXISTS shares(uid INTEGER PRIMARY KEY)')
+    c.execute('CREATE TABLE IF NOT EXISTS finished(uid INTEGER PRIMARY KEY)')
+@dp.message(Command('panel'))
+async def panel(m):
+    if m.from_user.id==ADMIN:
+        await m.answer('Управление Novera',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть админ-панель',web_app=WebAppInfo(url=URL.rstrip('/')+'/admin.html'))]]))
 @dp.message(Command('admin'))
 async def admin(m):
     if m.from_user.id!=ADMIN:return
+    return await panel(m)
     with db() as c:
         n=c.execute('SELECT count(*) FROM users').fetchone()[0]
         rows=c.execute('SELECT a.*, (SELECT count(*) FROM done WHERE ad=a.id) AS completed FROM ads a').fetchall()
@@ -66,12 +74,17 @@ async def state(r:Request):
     with db() as c:
         page=c.execute('SELECT page FROM users WHERE uid=?',(uid,)).fetchone()[0]
         ads=[dict(x) for x in c.execute('SELECT * FROM ads WHERE ends>? AND id NOT IN (SELECT ad FROM done WHERE uid=?)',(time.time(),uid))]
-    return {'user':u,'page':page,'ads':ads}
+    with db() as c: shared=bool(c.execute('SELECT 1 FROM shares WHERE uid=?',(uid,)).fetchone())
+    return {'user':u,'page':page,'ads':ads,'shared':shared}
 @app.post('/api/progress/{page}')
 async def progress(r:Request,page:int):
     u=auth(r)
     if not 0<=page<30:raise HTTPException(400)
-    with db() as c:c.execute('UPDATE users SET page=? WHERE uid=?',(page,u['id']))
+    with db() as c:
+        if page>15 and not c.execute('SELECT 1 FROM shares WHERE uid=?',(u['id'],)).fetchone():raise HTTPException(403,'Нажмите Отправить друзьям')
+        if c.execute('SELECT 1 FROM ads WHERE stage<=? AND ends>? AND id NOT IN (SELECT ad FROM done WHERE uid=?)',(page,time.time(),u['id'])).fetchone():raise HTTPException(403,'Выполните рекламное задание')
+        c.execute('UPDATE users SET page=? WHERE uid=?',(page,u['id']))
+        if page==29:c.execute('INSERT OR IGNORE INTO finished VALUES(?)',(u['id'],))
     return {'ok':True}
 @app.post('/api/ad/{aid}')
 async def verify(r:Request,aid:int):
@@ -84,6 +97,40 @@ async def verify(r:Request,aid:int):
             if member.status in ('left','kicked') or (member.status=='restricted' and not member.is_member):return {'ok':False}
         except Exception:return {'ok':False}
     with db() as c:c.execute('INSERT OR IGNORE INTO done VALUES(?,?)',(uid,aid))
+    return {'ok':True}
+@app.post('/api/share')
+async def share(r:Request):
+    uid=auth(r)['id']
+    photo=URL.rstrip('/')+'/cover.png'
+    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultBot')]]))
+    prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
+    with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
+    return {'id':prepared.id}
+def admin_auth(r):
+    if auth(r)['id']!=ADMIN:raise HTTPException(403)
+@app.get('/api/admin')
+async def admin_data(r:Request):
+    admin_auth(r)
+    with db() as c:
+        stats={t:c.execute('SELECT count(*) FROM '+t).fetchone()[0] for t in ('users','shares','finished','done')}
+        ads=[dict(x) for x in c.execute('SELECT a.*, (SELECT count(*) FROM done WHERE ad=a.id) AS completed FROM ads a')]
+    return {'stats':stats,'ads':ads}
+@app.post('/api/admin/ad')
+async def admin_add(r:Request):
+    admin_auth(r);d=await r.json()
+    try:
+        target=int(d['target']);stage=int(d['stage']);hours=float(d['hours'])
+        if stage not in (6,23) or not 0<hours<=8760:raise ValueError()
+        chat=await bot.get_chat(target);me=await bot.get_me();member=await bot.get_chat_member(target,me.id)
+        if member.status not in ('administrator','creator'):raise ValueError()
+        if not chat.username:raise ValueError()
+        with db() as c:c.execute('INSERT INTO ads(target,kind,stage,ends) VALUES(?,?,?,?)',('@'+chat.username,'channel',stage,int(time.time()+hours*3600)))
+    except Exception:raise HTTPException(400,'Проверьте ID, публичную ссылку и права администратора бота')
+    return {'ok':True}
+@app.delete('/api/admin/ad/{aid}')
+async def admin_delete(r:Request,aid:int):
+    admin_auth(r)
+    with db() as c:c.execute('DELETE FROM ads WHERE id=?',(aid,))
     return {'ok':True}
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'web',html=True),name='web')
 if __name__=='__main__':
