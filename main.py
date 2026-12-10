@@ -9,7 +9,7 @@ from io import BytesIO
 from PIL import Image,ImageDraw,ImageFont
 from aiogram import Bot,Dispatcher
 from aiogram.filters import Command
-from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo,InlineQueryResultPhoto
+from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo,InlineQueryResultPhoto,InlineQueryResultCachedPhoto,BufferedInputFile
 TOKEN=os.getenv('TELEGRAM_TOKEN') or os.environ['BOT_TOKEN']
 URL=os.getenv('APP_URL') or 'https://bot-1796929563-9324-fegote.bothost.tech/'
 ADMIN=8872934046
@@ -106,7 +106,11 @@ async def verify(r:Request,aid:int):
 async def share(r:Request):
     uid=auth(r)['id']
     photo=URL.rstrip('/')+'/cover.png'
-    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]]))
+    path=Path(__file__).parent/'web'/'brand.jpg'
+    data=path.read_bytes() if path.exists() else card().body
+    keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]])
+    msg=await bot.send_photo(uid,BufferedInputFile(data,filename='cover.jpg' if path.exists() else 'cover.png'),caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
+    result=InlineQueryResultCachedPhoto(id='recap2026',photo_file_id=msg.photo[-1].file_id,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
     prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
     with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
     return {'id':prepared.id}
@@ -159,7 +163,9 @@ def card(uid=None):
     label(1190,'@NoveraResultsBot',30)
     out=BytesIO();im.save(out,format='PNG');return Response(out.getvalue(),media_type='image/png')
 @app.get('/cover.png')
-async def cover():return card()
+async def cover():
+    p=Path(__file__).parent/'web'/'brand.jpg'
+    return Response(p.read_bytes(),media_type='image/jpeg') if p.exists() else card()
 @app.get('/story/{uid}/{sig}.png')
 async def story(uid:int,sig:str):
     if not hmac.compare_digest(sig,hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()):raise HTTPException(403)
