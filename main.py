@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI,Request,HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import Response
+from fastapi.responses import Response,FileResponse
 from io import BytesIO
 from PIL import Image,ImageDraw,ImageFont
 from aiogram import Bot,Dispatcher
@@ -102,12 +102,20 @@ async def verify(r:Request,aid:int):
         except Exception:return {'ok':False,'reason':'check_failed'}
     with db() as c:c.execute('INSERT OR IGNORE INTO done VALUES(?,?)',(uid,aid))
     return {'ok':True}
+share_photo_id=None
 @app.post('/api/share')
 async def share(r:Request):
     uid=auth(r)['id']
     photo=URL.rstrip('/')+'/cover.png'
     keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]])
-    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
+    global share_photo_id
+    if not share_photo_id:
+        path=Path(__file__).parent/'web'/'brand.jpg'
+        msg=await bot.send_photo(int(os.getenv('MEDIA_CHAT_ID',str(ADMIN))),BufferedInputFile(path.read_bytes(),filename='brand.jpg'))
+        share_photo_id=msg.photo[-1].file_id
+        try:await bot.delete_message(msg.chat.id,msg.message_id)
+        except Exception:pass
+    result=InlineQueryResultCachedPhoto(id='recap2026',photo_file_id=share_photo_id,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
     prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
     with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
     return {'id':prepared.id}
@@ -195,6 +203,9 @@ async def story(uid:int,sig:str):
 async def story_link(r:Request):
     uid=auth(r)['id'];sig=hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()
     return {'url':URL.rstrip('/')+f'/story/{uid}/{sig}.png'}
+@app.get('/')
+async def index():
+    return FileResponse(Path(__file__).parent/'web'/'index.html',headers={'Cache-Control':'no-store, max-age=0'})
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'web',html=True),name='web')
 if __name__=='__main__':
     import uvicorn
