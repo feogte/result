@@ -28,7 +28,7 @@ def auth(r):
 @dp.message(Command('start'))
 async def start(m):
     touch(m.from_user.id)
-    await m.answer('✨ Узнайте, как прошёл ваш год!\nОткройте развлекательные итоги Telegram.',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Смотреть итоги года',web_app=WebAppInfo(url=URL))],[InlineKeyboardButton(text='💝 Поддержать проект',url='https://t.me/kocetu')]]))
+    await m.answer('✨ Узнайте, как прошёл ваш год!\nОткройте свою историю года. Часть показателей смоделирована.',reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Смотреть итоги года',web_app=WebAppInfo(url=URL))],[InlineKeyboardButton(text='💝 Поддержать проект',url='https://t.me/kocetu')]]))
 with db() as c:
     c.execute('CREATE TABLE IF NOT EXISTS shares(uid INTEGER PRIMARY KEY)')
     c.execute('CREATE TABLE IF NOT EXISTS finished(uid INTEGER PRIMARY KEY)')
@@ -82,7 +82,7 @@ async def progress(r:Request,page:int):
     if not 0<=page<30:raise HTTPException(400)
     with db() as c:
         if page>15 and not c.execute('SELECT 1 FROM shares WHERE uid=?',(u['id'],)).fetchone():raise HTTPException(403,'Нажмите Отправить друзьям')
-        if c.execute('SELECT 1 FROM ads WHERE stage<=? AND ends>? AND id NOT IN (SELECT ad FROM done WHERE uid=?)',(page,time.time(),u['id'])).fetchone():raise HTTPException(403,'Выполните рекламное задание')
+        if c.execute('SELECT 1 FROM ads WHERE stage<? AND ends>? AND id NOT IN (SELECT ad FROM done WHERE uid=?)',(page,time.time(),u['id'])).fetchone():raise HTTPException(403,'Выполните рекламное задание')
         c.execute('UPDATE users SET page=? WHERE uid=?',(page,u['id']))
         if page==29:c.execute('INSERT OR IGNORE INTO finished VALUES(?)',(u['id'],))
     return {'ok':True}
@@ -91,11 +91,12 @@ async def verify(r:Request,aid:int):
     uid=auth(r)['id']
     with db() as c:a=c.execute('SELECT * FROM ads WHERE id=? AND ends>?',(aid,time.time())).fetchone()
     if not a:return {'ok':True}
+    if a['kind']=='bot':return {'ok':False,'reason':'unsupported'}
     if a['kind']!='bot':
         try:
             member=await bot.get_chat_member(a['target'],uid)
-            if member.status in ('left','kicked') or (member.status=='restricted' and not member.is_member):return {'ok':False}
-        except Exception:return {'ok':False}
+            if not (member.status in ('member','administrator','creator') or (member.status=='restricted' and member.is_member)):return {'ok':False}
+        except Exception:return {'ok':False,'reason':'check_failed'}
     with db() as c:c.execute('INSERT OR IGNORE INTO done VALUES(?,?)',(uid,aid))
     return {'ok':True}
 @app.post('/api/share')
