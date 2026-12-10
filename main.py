@@ -106,13 +106,8 @@ async def verify(r:Request,aid:int):
 async def share(r:Request):
     uid=auth(r)['id']
     photo=URL.rstrip('/')+'/cover.png'
-    path=Path(__file__).parent/'web'/'brand.jpg'
-    data=path.read_bytes() if path.exists() else card().body
     keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text='Открыть итоги года',url='https://t.me/NoveraResultsBot')]])
-    msg=await bot.send_photo(int(os.getenv('MEDIA_CHAT_ID',str(ADMIN))),BufferedInputFile(data,filename='cover.jpg' if path.exists() else 'cover.png'),caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
-    try:await bot.delete_message(msg.chat.id,msg.message_id)
-    except Exception:pass
-    result=InlineQueryResultCachedPhoto(id='recap2026',photo_file_id=msg.photo[-1].file_id,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
+    result=InlineQueryResultPhoto(id='recap2026',photo_url=photo,thumbnail_url=photo,caption='Посмотри свои итоги года в Telegram!',reply_markup=keyboard)
     prepared=await bot.save_prepared_inline_message(user_id=uid,result=result,allow_user_chats=True,allow_group_chats=True,allow_bot_chats=True,allow_channel_chats=True)
     with db() as c:c.execute('INSERT OR IGNORE INTO shares VALUES(?)',(uid,))
     return {'id':prepared.id}
@@ -142,6 +137,30 @@ async def admin_delete(r:Request,aid:int):
     admin_auth(r)
     with db() as c:c.execute('DELETE FROM ads WHERE id=?',(aid,))
     return {'ok':True}
+broadcast_status={'running':False,'sent':0,'failed':0}
+@app.get('/api/admin/broadcast')
+async def broadcast_get(r:Request):
+    admin_auth(r);return broadcast_status
+@app.post('/api/admin/broadcast')
+async def broadcast_start(r:Request):
+    admin_auth(r);d=await r.json()
+    if broadcast_status['running']:raise HTTPException(409,'Рассылка уже запущена')
+    msg=str(d.get('text','')).strip();photo=str(d.get('photo','')).strip();title=str(d.get('button','')).strip();link=str(d.get('url','')).strip()
+    if not msg or len(msg)>(1024 if photo else 4096) or bool(title)!=bool(link) or (link and not link.startswith('https://')) or (photo and not photo.startswith('https://')):raise HTTPException(400,'Проверьте текст и HTTPS ссылки')
+    keyboard=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,url=link)]]) if title else None
+    with db() as c:uids=[x[0] for x in c.execute('SELECT uid FROM users')]
+    broadcast_status.update(running=True,sent=0,failed=0)
+    async def run():
+        try:
+            for uid in uids:
+                try:
+                    if photo:await bot.send_photo(uid,photo,caption=msg,reply_markup=keyboard)
+                    else:await bot.send_message(uid,msg,reply_markup=keyboard)
+                    broadcast_status['sent']+=1
+                except Exception:broadcast_status['failed']+=1
+                await asyncio.sleep(.08)
+        finally:broadcast_status['running']=False
+    asyncio.create_task(run());return {'ok':True,'total':len(uids)}
 def card(uid=None):
     im=Image.new('RGB',(720,1280));d=ImageDraw.Draw(im)
     for y in range(1280):
