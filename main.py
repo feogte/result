@@ -8,7 +8,7 @@ from aiogram import Bot,Dispatcher
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo
 TOKEN=os.getenv('TELEGRAM_TOKEN') or os.environ['BOT_TOKEN']
-URL=os.environ['APP_URL']
+URL=os.getenv('APP_URL') or 'https://bot-1796929563-9324-fegote.bothost.tech/'
 ADMIN=8872934046
 bot=Bot(TOKEN);dp=Dispatcher()
 def db():
