@@ -4,6 +4,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI,Request,HTTPException
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import Response
+from io import BytesIO
+from PIL import Image,ImageDraw,ImageFont
 from aiogram import Bot,Dispatcher
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardMarkup,InlineKeyboardButton,WebAppInfo,InlineQueryResultPhoto
@@ -133,6 +136,38 @@ async def admin_delete(r:Request,aid:int):
     admin_auth(r)
     with db() as c:c.execute('DELETE FROM ads WHERE id=?',(aid,))
     return {'ok':True}
+def card(uid=None):
+    im=Image.new('RGB',(720,1280));d=ImageDraw.Draw(im)
+    for y in range(1280):
+        t=y/1280;d.line((0,y,720,y),fill=(int(100-65*t),int(65-42*t),int(170-100*t)))
+    def label(y,s,size):
+        f=ImageFont.truetype('DejaVuSans-Bold.ttf',size)
+        d.text((360,y),s,font=f,anchor='mm',fill='white')
+    label(100,'Novera Result',48);label(220,'2026',100)
+    d.ellipse((250,320,470,540),fill='#ffd34d');d.ellipse((300,390,318,408),fill='#302040');d.ellipse((402,390,420,408),fill='#302040');d.polygon([(340,420),(380,420),(360,445)],fill='#f18c35')
+    label(610,'Твой год в Telegram',38)
+    if uid is not None:
+        def val(i,a,b):
+            n=2166136261
+            for ch in f'{uid}:2026:{i}':n=((n^ord(ch))*16777619)&0xffffffff
+            n^=n>>16;n=(n*0x85ebca6b)&0xffffffff;n^=n>>13;n=(n*0xc2b2ae35)&0xffffffff;n^=n>>16
+            return a+n%(b-a+1)
+        label(730,f'{val(3,18000,180000):,} сообщений'.replace(',',' '),38)
+        label(830,f'{val(4,80,800)} часов',38)
+        label(930,f'{val(12,200,5000)} медиа',38)
+        label(1040,'Смоделированные показатели',24)
+    label(1190,'@NoveraResultsBot',30)
+    out=BytesIO();im.save(out,format='PNG');return Response(out.getvalue(),media_type='image/png')
+@app.get('/cover.png')
+async def cover():return card()
+@app.get('/story/{uid}/{sig}.png')
+async def story(uid:int,sig:str):
+    if not hmac.compare_digest(sig,hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()):raise HTTPException(403)
+    return card(uid)
+@app.get('/api/story')
+async def story_link(r:Request):
+    uid=auth(r)['id'];sig=hmac.new(TOKEN.encode(),str(uid).encode(),hashlib.sha256).hexdigest()
+    return {'url':URL.rstrip('/')+f'/story/{uid}/{sig}.png'}
 app.mount('/',StaticFiles(directory=Path(__file__).parent/'web',html=True),name='web')
 if __name__=='__main__':
     import uvicorn
